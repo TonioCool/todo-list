@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!--
+    Content Security Policy:
+    - только собственные скрипт и стили, никаких внешних ресурсов и inline-кода;
+    - Trusted Types запрещают любые HTML-вставки строкой (innerHTML и т. п.) на уровне браузера;
+    - запрещены отправка форм, подмена <base>, плагины, фреймы и сетевые запросы.
+  -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'; connect-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Список задач с датами, приоритетами и умными списками">
+  <title>Задачи</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23007aff'/%3E%3Cpath d='M18 33l9 9 19-20' fill='none' stroke='white' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css?v=68022c2924">
+  <script src="app.js?v=0e3d5ca6ca" defer></script>
+</head>
+<body>
+  <p class="framed-warning">Эта страница не работает внутри чужого сайта. Откройте её в отдельной вкладке.</p>
+
+  <!-- Фон по времени суток: только CSS, без картинок и внешних ресурсов -->
+  <div class="scene" aria-hidden="true">
+    <div class="scene__sky scene__sky--morning"></div>
+    <div class="scene__sky scene__sky--day"></div>
+    <div class="scene__sky scene__sky--evening"></div>
+    <div class="scene__sky scene__sky--night"></div>
+    <div class="scene__stars"></div>
+    <div class="scene__stars scene__stars--twinkle"></div>
+    <div class="scene__sun"></div>
+    <div class="scene__moon"></div>
+    <div class="scene__cloud scene__cloud--1"></div>
+    <div class="scene__cloud scene__cloud--2"></div>
+    <div class="scene__cloud scene__cloud--3"></div>
+    <div class="scene__hill scene__hill--back"></div>
+    <div class="scene__hill scene__hill--mid"></div>
+    <div class="scene__hill scene__hill--front"></div>
+  </div>
+
+  <div class="app" id="app">
+    <aside class="sidebar">
+      <div class="search">
+        <label class="visually-hidden" for="search">Поиск задач</label>
+        <span class="search__icon" aria-hidden="true"></span>
+        <input class="search__input" id="search" type="search" maxlength="100"
+               placeholder="Поиск" autocomplete="off" spellcheck="false">
+        <kbd class="search__kbd" aria-hidden="true">Ctrl K</kbd>
+      </div>
+
+      <nav class="tiles" id="tiles" aria-label="Умные списки"></nav>
+
+      <div class="sidebar__footer">
+        <button class="sidebar__button" type="button" id="open-settings">
+          <span class="icon-slot" data-icon="sliders" aria-hidden="true"></span>Настройки
+        </button>
+        <button class="sidebar__button" type="button" id="open-shortcuts">
+          <span class="icon-slot" data-icon="keyboard" aria-hidden="true"></span>Горячие клавиши
+        </button>
+      </div>
+    </aside>
+
+    <main class="content" id="content">
+      <header class="content__header">
+        <div class="content__titles">
+          <h1 class="content__title" id="view-title">Задачи</h1>
+          <p class="content__subtitle" id="view-subtitle" aria-live="polite"></p>
+        </div>
+        <div class="ring" id="ring" role="img" aria-label="">
+          <svg viewBox="0 0 44 44" aria-hidden="true">
+            <circle class="ring__track" cx="22" cy="22" r="19"></circle>
+            <circle class="ring__value" id="ring-value" cx="22" cy="22" r="19"></circle>
+          </svg>
+          <span class="ring__label" id="ring-label"></span>
+        </div>
+      </header>
+
+      <form class="add" id="add-form" autocomplete="off" novalidate>
+        <div class="add__row">
+          <label class="visually-hidden" for="new-task">Новая задача</label>
+          <span class="add__plus" aria-hidden="true"></span>
+          <input class="add__input" id="new-task" type="text" maxlength="500"
+                 placeholder="Новая задача" enterkeyhint="done" autofocus
+                 aria-describedby="add-help">
+          <button class="add__button" type="submit" id="add-button" disabled>Добавить</button>
+        </div>
+        <div class="add__preview" id="add-preview" aria-live="polite"></div>
+        <p class="add__help" id="add-help">Подсказка: «завтра», «пт» или «25.12» ставят дату, «!», «!!», «!!!» — приоритет, «#флаг» — флажок.</p>
+      </form>
+
+      <div id="groups" class="groups"></div>
+      <div class="empty" id="empty" hidden>
+        <span class="empty__icon icon-slot" data-icon="check" aria-hidden="true"></span>
+        <p class="empty__text" id="empty-text"></p>
+      </div>
+
+      <div class="content__footer" id="content-footer" hidden>
+        <button class="link-button link-button--danger" type="button" id="clear-done">Очистить выполненные</button>
+      </div>
+    </main>
+  </div>
+
+  <!-- Подробности задачи -->
+  <dialog class="sheet" id="detail" aria-labelledby="detail-heading">
+    <div class="sheet__header">
+      <h2 class="sheet__title" id="detail-heading">Подробно</h2>
+      <button class="sheet__done" type="button" data-close>Готово</button>
+    </div>
+    <div class="sheet__body">
+      <div class="field-group">
+        <label class="visually-hidden" for="d-title">Название</label>
+        <input class="field field--title" id="d-title" type="text" maxlength="500" placeholder="Название">
+        <label class="visually-hidden" for="d-notes">Заметки</label>
+        <textarea class="field field--notes" id="d-notes" maxlength="2000" rows="3" placeholder="Заметки"></textarea>
+      </div>
+
+      <div class="field-group">
+        <div class="row">
+          <span class="row__icon row__icon--red icon-slot" data-icon="calendar" aria-hidden="true"></span>
+          <label class="row__label" for="d-due">Дата</label>
+          <input class="row__date" id="d-due" type="date" min="2000-01-01" max="2100-12-31">
+        </div>
+        <div class="chips" id="d-due-chips">
+          <button class="chip" type="button" data-due="0">Сегодня</button>
+          <button class="chip" type="button" data-due="1">Завтра</button>
+          <button class="chip" type="button" data-due="7">Через неделю</button>
+          <button class="chip" type="button" data-due="none">Без даты</button>
+        </div>
+        <div class="row">
+          <span class="row__icon row__icon--orange icon-slot" data-icon="flag" aria-hidden="true"></span>
+          <label class="row__label" for="d-flag">С флажком</label>
+          <input class="switch" id="d-flag" type="checkbox" role="switch">
+        </div>
+        <div class="row row--stack">
+          <span class="row__icon row__icon--accent icon-slot" data-icon="bang" aria-hidden="true"></span>
+          <span class="row__label" id="d-priority-label">Приоритет</span>
+          <div class="segmented segmented--small" id="d-priority" role="radiogroup" aria-labelledby="d-priority-label">
+            <button class="segmented__item" type="button" role="radio" data-priority="0">Нет</button>
+            <button class="segmented__item" type="button" role="radio" data-priority="1">Низкий</button>
+            <button class="segmented__item" type="button" role="radio" data-priority="2">Средний</button>
+            <button class="segmented__item" type="button" role="radio" data-priority="3">Высокий</button>
+          </div>
+        </div>
+      </div>
+
+      <p class="sheet__meta" id="d-meta"></p>
+      <button class="danger-button" type="button" id="d-delete">Удалить задачу</button>
+    </div>
+  </dialog>
+
+  <!-- Настройки -->
+  <dialog class="sheet" id="settings" aria-labelledby="settings-heading">
+    <div class="sheet__header">
+      <h2 class="sheet__title" id="settings-heading">Настройки</h2>
+      <button class="sheet__done" type="button" data-close>Готово</button>
+    </div>
+    <div class="sheet__body">
+      <h3 class="section-title" id="theme-label">Оформление</h3>
+      <div class="segmented" id="theme-control" role="radiogroup" aria-labelledby="theme-label">
+        <button class="segmented__item" type="button" role="radio" data-theme-value="auto">Авто</button>
+        <button class="segmented__item" type="button" role="radio" data-theme-value="light">Светлое</button>
+        <button class="segmented__item" type="button" role="radio" data-theme-value="dark">Тёмное</button>
+      </div>
+      <p class="sheet__note" id="theme-note"></p>
+
+      <h3 class="section-title" id="accent-label">Акцентный цвет</h3>
+      <div class="swatches" id="accent-control" role="radiogroup" aria-labelledby="accent-label"></div>
+
+      <h3 class="section-title">Данные</h3>
+      <div class="field-group">
+        <button class="row row--button" type="button" id="export">
+          <span class="row__icon row__icon--accent icon-slot" data-icon="download" aria-hidden="true"></span>
+          <span class="row__label">Экспорт в файл JSON</span>
+        </button>
+        <button class="row row--button" type="button" id="import">
+          <span class="row__icon row__icon--green icon-slot" data-icon="upload" aria-hidden="true"></span>
+          <span class="row__label">Импорт из файла JSON</span>
+        </button>
+        <button class="row row--button row--danger" type="button" id="delete-all">
+          <span class="row__icon row__icon--red icon-slot" data-icon="trash" aria-hidden="true"></span>
+          <span class="row__label">Удалить все задачи</span>
+        </button>
+      </div>
+      <input type="file" id="import-file" accept=".json,application/json" hidden>
+      <p class="sheet__note">Задачи хранятся только в этом браузере и никуда не отправляются: у страницы нет доступа к сети.</p>
+    </div>
+  </dialog>
+
+  <!-- Горячие клавиши -->
+  <dialog class="sheet" id="shortcuts" aria-labelledby="shortcuts-heading">
+    <div class="sheet__header">
+      <h2 class="sheet__title" id="shortcuts-heading">Горячие клавиши</h2>
+      <button class="sheet__done" type="button" data-close>Готово</button>
+    </div>
+    <div class="sheet__body">
+      <dl class="shortcuts">
+        <div><dt><kbd>N</kbd> или <kbd>/</kbd></dt><dd>Новая задача</dd></div>
+        <div><dt><kbd>Ctrl</kbd> <kbd>K</kbd></dt><dd>Поиск</dd></div>
+        <div><dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>Переключить список</dd></div>
+        <div><dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Отменить последнее действие</dd></div>
+        <div><dt><kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Переместить задачу</dd></div>
+        <div><dt><kbd>Delete</kbd></dt><dd>Удалить задачу в фокусе</dd></div>
+        <div><dt><kbd>I</kbd></dt><dd>Подробности задачи в фокусе</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>Отменить ввод, закрыть окно</dd></div>
+        <div><dt><kbd>?</kbd></dt><dd>Эта справка</dd></div>
+      </dl>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden>
+    <span class="toast__text" id="toast-text"></span>
+    <button class="toast__action" type="button" id="toast-undo">Отменить</button>
+  </div>
+
+  <div class="confetti" id="confetti" aria-hidden="true"></div>
+
+  <noscript><p class="noscript">Для работы списка задач нужен JavaScript.</p></noscript>
+</body>
+</html>
